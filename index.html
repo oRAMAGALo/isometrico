@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#1f6fd1">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<meta name="claude:search" content="Aplicación para dibujar isométricos de tubería con el dedo en una tablet. Se trazan tramos sobre una rejilla isométrica, con teclado grande de medidas, tramos a 45°, y recuento automático de codos, tés e injertos. Organiza el trabajo en obras, zonas y dibujos.">
+<meta name="claude:search" content="Aplicación para dibujar isométricos de tubería con el dedo en una tablet. Se trazan tramos sobre una rejilla isométrica, con teclado grande de medidas, tramos a 45°, recuento automático de codos, tés, injertos y reducciones, copias automáticas recuperables y sincronización entre tablet, PC y móvil. Organiza el trabajo en obras, zonas y dibujos.">
 <style>
 :root{--acc:#1f6fd1;--sel:#ff5a00;--bg:#f4f5f7;--ln:#d6d9de;--tx:#1d2330;--mut:#6b7380;--ok:#1e8e3e;--bad:#c62828}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -59,7 +59,7 @@ button,select,input{font:inherit;color:inherit}
 #dlg{background:#fff;border-radius:14px;min-width:300px;max-width:92vw;padding:18px;box-shadow:0 10px 40px #0004}
 #dlg h3{margin:0 0 12px;font-size:18px}
 #dlg .row{display:flex;align-items:center;gap:8px;margin:10px 0}
-#dlg input[type=text],#dlg input[type=number]{height:44px;border:1px solid var(--ln);border-radius:8px;padding:0 10px;width:100%;font-size:16px}
+#dlg input[type=text],#dlg input[type=number],#dlg input[type=password]{height:44px;border:1px solid var(--ln);border-radius:8px;padding:0 10px;width:100%;font-size:16px}
 #dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;flex-wrap:wrap}
 #dlg .btns button,.seg button{height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--ln);background:#fff;cursor:pointer}
 #dlg .btns .pri{background:var(--acc);color:#fff;border-color:var(--acc)}
@@ -98,6 +98,7 @@ svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 <div id="bar">
   <div class="pill">Material <select id="sMat"></select></div>
   <div class="pill">Ø <select id="sDn"></select></div>
+  <div id="pzBar" class="pill" style="display:none"></div>
 </div>
 
 <svg id="cv"></svg>
@@ -116,10 +117,15 @@ svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
   <div id="kp45" class="kp45"></div>
   <div class="kpRow">
     <button id="kpBorrar" class="del" style="color:var(--bad)" onclick="kpBorrar()">Borrar tramo</button>
+    <button id="kpPartir" onclick="kpPartir()">Partir aquí</button>
     <button onclick="kpCerrar()">Cerrar</button>
   </div>
 </div>
 
+<script src="firebase-app-compat.js"></script>
+<script src="firebase-auth-compat.js"></script>
+<script src="firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
 <div id="dlgBg"><div id="dlg"></div></div>
 
 <script>
@@ -149,7 +155,11 @@ function piezas(D){
     var ts=vec[n];if(ts.length<2)return;
     var vs=ts.map(function(t){return vSale(t,n);});
     if(ts.length===2){
-      var c=dot3(vs[0],vs[1]);if(c<-0.999)return;
+      var c=dot3(vs[0],vs[1]);
+      if(c<-0.999){
+        if(ts[0].dn!==ts[1].dn){var gi=ts[0].dn>ts[1].dn?0:1;r[n]={tipo:"reduccion",ts:ts,exc:!!(D.nodes[n]&&D.nodes[n].exc),may:ts[gi],men:ts[1-gi]};}
+        return;
+      }
       var dev=Math.round(180-Math.acos(Math.max(-1,Math.min(1,c)))*180/Math.PI);
       r[n]={tipo:"codo",ang:dev,ts:ts,raro:dev!==90&&dev!==45};return;
     }
@@ -187,8 +197,32 @@ function cargar(){
 var tGuardar=null,guardadoOk=true;
 function guardar(){
   clearTimeout(tGuardar);
-  tGuardar=setTimeout(function(){try{localStorage.setItem(KEY,JSON.stringify(DB));guardadoOk=true;}catch(e){guardadoOk=false;}pintarEstado();},300);
+  tGuardar=setTimeout(function(){try{localStorage.setItem(KEY,JSON.stringify(DB));guardadoOk=true;}catch(e){guardadoOk=false;}copiaAuto(false);NB.sucio=true;nubeProgramar();pintarEstado();},300);
 }
+/* copias automáticas: una cada 5 min de trabajo, se guardan las 12 últimas */
+var KEYC="ramagal_iso_v2_copias",tCopia=0;
+function resumenDB(db){var o=0,d=0,t=0;(db.obras||[]).forEach(function(ob){o++;ob.zonas.forEach(function(z){z.dibujos.forEach(function(x){d++;t+=x.tramos.length;});});});return {o:o,d:d,t:t};}
+function leerCopias(){try{return JSON.parse(localStorage.getItem(KEYC)||"[]");}catch(e){return [];}}
+function copiaAuto(forzar){
+  var ahora=Date.now();if(!forzar&&ahora-tCopia<5*60000)return;
+  var r=resumenDB(DB);if(!r.t)return; /* un plano vacío nunca se guarda como copia */
+  var txt=JSON.stringify(DB),l=leerCopias();
+  if(l.length&&l[0].d===txt){tCopia=ahora;return;}
+  l.unshift({t:ahora,d:txt,r:r});while(l.length>12)l.pop();
+  while(l.length){try{localStorage.setItem(KEYC,JSON.stringify(l));tCopia=ahora;return;}catch(e){if(l.length<=1)return;l.pop();}}
+}
+function verCopias(){
+  var l=leerCopias();
+  var h=l.length?l.map(function(c,i){var f=new Date(c.t);return "<div class='row' style='justify-content:space-between;border-bottom:1px solid var(--ln);padding-bottom:8px'><span><b>"+f.toLocaleDateString("es-ES")+" "+f.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"})+"</b><br><span style='font-size:13px;color:var(--mut)'>"+c.r.o+" obras · "+c.r.d+" dibujos · "+c.r.t+" tramos</span></span><button onclick='restCopia("+i+")' style='height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--ln);background:#fff'>Recuperar</button></div>";}).join(""):"<div style='color:var(--mut)'>Todavía no hay copias. Se hace una cada 5 minutos mientras dibujas.</div>";
+  abrirDlg("<h3>Copias automáticas</h3><div style='font-size:13px;color:var(--mut);margin-bottom:6px'>Se guardan en esta tablet o PC. Al recuperar una, lo que tienes ahora se guarda antes como copia.</div><div style='max-height:55vh;overflow:auto'>"+h+"</div><div class='btns'><button onclick='cerrarDlg()'>Cerrar</button></div>");
+}
+function restCopia(i){
+  var l=leerCopias(),c=l[i];if(!c)return;
+  copiaAuto(true);
+  try{var nd=JSON.parse(c.d);if(!nd.obras||!nd.obras.length)throw 0;DB=nd;}catch(e){aviso("Esa copia está dañada");return;}
+  cerrarDlg();cargarFix();cambioDib();nubeReenganchar();aviso("Copia recuperada");
+}
+function cargarFix(){if(!DB.ajustes)DB.ajustes={unidad:"mm"};if(!curObra())DB.cur={o:DB.obras[0].id};var o=curObra();if(!curZona())DB.cur.z=o.zonas[0].id;var z=curZona();if(!curDib())DB.cur.d=z.dibujos[0].id;}
 function curObra(){return DB.obras.find(function(o){return o.id===DB.cur.o;});}
 function curZona(){var o=curObra();return o&&o.zonas.find(function(z){return z.id===DB.cur.z;});}
 function curDib(){var z=curZona();return z&&z.dibujos.find(function(d){return d.id===DB.cur.d;});}
@@ -330,12 +364,20 @@ function render(){
         var bx=q[0][0]+q[1][0]-2*p[0],by=q[0][1]+q[1][1]-2*p[1],bl=Math.hypot(bx,by)||1;
         gC.appendChild(el("text",{x:p[0]+bx/bl*30,y:p[1]+by/bl*30,"text-anchor":"middle","dominant-baseline":"middle","font-size":12,"font-weight":700,fill:colc,"paint-order":"stroke",stroke:"#f4f5f7","stroke-width":3},pz.ang+"°"));
       }
+    }else if(pz.tipo==="reduccion"){
+      var tg=pz.may,og=aPant(P[tg.a===n?tg.b:tg.a]),ux=og[0]-p[0],uy=og[1]-p[1],ul=Math.hypot(ux,uy)||1;ux/=ul;uy/=ul;var nx2=-uy,ny2=ux;
+      var G1=9,G2=4,Lr=9,pts;
+      if(pz.exc)pts=[[p[0]+ux*Lr+nx2*G1,p[1]+uy*Lr+ny2*G1],[p[0]-ux*Lr+nx2*G1,p[1]-uy*Lr+ny2*G1],[p[0]-ux*Lr+nx2*(G1-2*G2),p[1]-uy*Lr+ny2*(G1-2*G2)],[p[0]+ux*Lr-nx2*G1,p[1]+uy*Lr-ny2*G1]];
+      else pts=[[p[0]+ux*Lr+nx2*G1,p[1]+uy*Lr+ny2*G1],[p[0]-ux*Lr+nx2*G2,p[1]-uy*Lr+ny2*G2],[p[0]-ux*Lr-nx2*G2,p[1]-uy*Lr-ny2*G2],[p[0]+ux*Lr-nx2*G1,p[1]+uy*Lr-ny2*G1]];
+      gC.appendChild(el("path",{d:"M"+pts.map(function(q){return q[0].toFixed(1)+" "+q[1].toFixed(1);}).join("L")+"Z",fill:"#fff",stroke:"#2b2f36","stroke-width":2}));
+      gC.appendChild(el("text",{x:p[0]+12,y:p[1]+20,"font-size":12,"font-weight":700,fill:"#2b2f36","paint-order":"stroke",stroke:"#f4f5f7","stroke-width":3},(pz.exc?"Red. exc. ":"Red. ")+dnTxt(pz.may.mat,pz.may.dn)+"×"+dnTxt(pz.men.mat,pz.men.dn)));
     }else{
       var colt=pz.tipo==="raro"?"#e08a00":"#2b2f36";
       gC.appendChild(el("circle",{cx:p[0],cy:p[1],r:7,fill:colt}));
       gC.appendChild(el("text",{x:p[0]+10,y:p[1]+16,"font-size":12,"font-weight":700,fill:colt,"paint-order":"stroke",stroke:"#f4f5f7","stroke-width":3},pz.tipo==="te"?"T":pz.tipo==="injerto"?"Inj.":"?"));
     }
   });
+  pintarPzBar(PZ);
   // cotas de nivel
   Object.keys(niveles).forEach(function(id){
     var p=aPant(P[id]);var s=fmtNivel(Z[id]);
@@ -361,20 +403,29 @@ function render(){
   }
   pintarEstado();
 }
+function pintarPzBar(PZ){
+  var b=document.getElementById("pzBar"),pz=activo&&PZ[activo];
+  if(!pz||pz.tipo!=="reduccion"){b.style.display="none";return;}
+  b.style.display="flex";
+  b.innerHTML="Reducción <div class='seg'><button class='"+(pz.exc?"":"on")+"' onclick='setExc(false)'>Concéntrica</button><button class='"+(pz.exc?"on":"")+"' onclick='setExc(true)'>Excéntrica</button></div>";
+}
+function setExc(v){var D=curDib();if(!activo||!D.nodes[activo])return;if(!!D.nodes[activo].exc===v)return;snap();if(v)D.nodes[activo].exc=true;else delete D.nodes[activo].exc;guardar();render();}
 function pintarEstado(){
   var D=curDib();var tot=0,sin=0,apx=0;
   D.tramos.forEach(function(t){if(t.len==null)sin++;else{tot+=t.len;if(t.aprox)apx++;}});
   var s="<b>"+D.tramos.length+"</b> tramos · entre ejes <b>"+(tot/1000).toLocaleString("es-ES",{maximumFractionDigits:2})+" m</b>";
   if(sin)s+=" · <span style='color:var(--bad)'>"+sin+" sin medir</span>";
   if(apx)s+=" · <span style='color:#8a919c'>"+apx+" ≈ a ojo</span>";
-  var PZ=piezas(D),cn={c90:0,c45:0,te:0,inj:0,raro:0};
-  Object.keys(PZ).forEach(function(n){var p=PZ[n];if(p.tipo==="codo"){if(p.ang===90)cn.c90++;else if(p.ang===45)cn.c45++;else cn.raro++;}else if(p.tipo==="te")cn.te++;else if(p.tipo==="injerto")cn.inj++;else cn.raro++;});
+  var PZ=piezas(D),cn={c90:0,c45:0,te:0,inj:0,red:0,raro:0};
+  Object.keys(PZ).forEach(function(n){var p=PZ[n];if(p.tipo==="codo"){if(p.ang===90)cn.c90++;else if(p.ang===45)cn.c45++;else cn.raro++;}else if(p.tipo==="te")cn.te++;else if(p.tipo==="injerto")cn.inj++;else if(p.tipo==="reduccion")cn.red++;else cn.raro++;});
   if(cn.c90)s+=" · codos 90° <b>"+cn.c90+"</b>";
   if(cn.c45)s+=" · codos 45° <b>"+cn.c45+"</b>";
   if(cn.te)s+=" · T <b>"+cn.te+"</b>";
   if(cn.inj)s+=" · injertos <b>"+cn.inj+"</b>";
+  if(cn.red)s+=" · reducciones <b>"+cn.red+"</b>";
   if(cn.raro)s+=" · <span style='color:#e08a00'>"+cn.raro+" unión rara</span>";
   s+=" · <span style='color:"+(guardadoOk?"var(--ok)":"var(--bad)")+"'>"+(guardadoOk?"guardado":"¡sin guardar!")+"</span>";
+  s+=nubeTxt();
   document.getElementById("st").innerHTML=s;
 }
 var tAviso=null;
@@ -412,10 +463,12 @@ function pedir(tit,lab,val,cb){_cb=cb;abrirDlg("<h3>"+esc(tit)+"</h3><div style=
 function pedirOk(){var v=document.getElementById("dIn").value.trim();cerrarDlg();if(_cb)_cb(v);}
 function menuArchivo(){
   abrirDlg("<h3>Archivo</h3><div class='menu'>"+
+  "<button onclick='menuNube()'>☁ Nube (sincronizar tablet, PC e iPhone)…</button><hr>"+
   "<button onclick='renombrar()'>Renombrar obra / zona / dibujo…</button>"+
   "<button onclick='ajustes()'>Ajustes (unidades, nivel inicial)…</button><hr>"+
   "<button onclick='exportar()'>Guardar copia de la obra en archivo (.json)</button>"+
   "<button onclick='importar()'>Abrir obra desde archivo…</button><hr>"+
+  "<button onclick='verCopias()'>Copias automáticas (recuperar)…</button><hr>"+
   "<button onclick='borrarDib()' style='color:var(--bad)'>Borrar este dibujo…</button>"+
   "</div><div class='btns'><button onclick='cerrarDlg()'>Cerrar</button></div>");
 }
@@ -447,14 +500,14 @@ function descargaDirecta(txt,fn){
 }
 function importar(){
   var i=document.createElement("input");i.type="file";i.accept=".json,application/json";
-  i.onchange=function(){var f=i.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var j=JSON.parse(r.result);var o=j.obra;if(!o||!o.zonas)throw 0;o.id=uid();DB.obras.push(o);DB.cur={o:o.id,z:o.zonas[0].id,d:o.zonas[0].dibujos[0].id};cerrarDlg();cambioDib();aviso("Obra abierta: "+o.nombre);}catch(e){aviso("Ese archivo no es una obra de la v2");}};r.readAsText(f);};
+  i.onchange=function(){var f=i.files[0];if(!f)return;var r=new FileReader();r.onload=function(){try{var j=JSON.parse(r.result);var o=j.obra;if(!o||!o.zonas)throw 0;copiaAuto(true);o.id=uid();DB.obras.push(o);DB.cur={o:o.id,z:o.zonas[0].id,d:o.zonas[0].dibujos[0].id};cerrarDlg();cambioDib();aviso("Obra abierta: "+o.nombre);}catch(e){aviso("Ese archivo no es una obra de la v2");}};r.readAsText(f);};
   i.click();
 }
 function borrarDib(){
   var z=curZona(),d=curDib();
   abrirDlg("<h3>¿Borrar el dibujo «"+esc(d.nombre)+"»?</h3><div>Tiene "+d.tramos.length+" tramos. No se puede deshacer.</div><div class='btns'><button onclick='cerrarDlg()'>Cancelar</button><button class='pri' style='background:var(--bad);border-color:var(--bad)' onclick='borrarDibOk()'>Borrar</button></div>");
 }
-function borrarDibOk(){var z=curZona();z.dibujos=z.dibujos.filter(function(x){return x.id!==DB.cur.d;});if(!z.dibujos.length)z.dibujos.push(nuevoDibObj());DB.cur.d=z.dibujos[0].id;cerrarDlg();cambioDib();}
+function borrarDibOk(){copiaAuto(true);var z=curZona();z.dibujos=z.dibujos.filter(function(x){return x.id!==DB.cur.d;});if(!z.dibujos.length)z.dibujos.push(nuevoDibObj());DB.cur.d=z.dibujos[0].id;cerrarDlg();cambioDib();}
 
 /* ============ trazar ============ */
 function nodoCerca(s,rad){
@@ -537,7 +590,7 @@ function finPuntero(e){
     var s=g.s0;
     if(g.nodo){activo=g.nodo;selT=null;kpCerrar(true);render();return;}
     var t=tramoCerca(s);
-    if(t){selT=t;activo=null;abrirKp(t,false);render();return;}
+    if(t){selT=t;activo=null;kp.u=fracTramo(t,s);abrirKp(t,false);render();return;}
     activo=null;selT=null;kpCerrar(true);render();return;
   }
   if(g.tipo==="trazo"&&prev){
@@ -559,8 +612,7 @@ function partir(D,tid,u){
   var m=uid();D.nodes[m]={};
   var L=t.len,l1=null,l2=null;
   if(L!=null){
-    if(escala||L<40)l1=L*u;
-    else{var lo=0,hi=L;for(var i=0;i<40;i++){var md=(lo+hi)/2,f=dlmm(md)/(dlmm(md)+dlmm(L-md));if(f<u)lo=md;else hi=md;}l1=(lo+hi)/2;}
+    l1=L*u; /* reparto proporcional a la medida: más fácil de entender */
     l1=L>=20?Math.max(10,Math.min(L-10,Math.round(l1/10)*10)):Math.round(L/2);l2=L-l1;
   }
   var t2={id:uid(),a:m,b:t.b,dir:t.dir,len:l2,aprox:L!=null,mat:t.mat,dn:t.dn};
@@ -574,9 +626,9 @@ cv.addEventListener("contextmenu",function(e){e.preventDefault();});
 cv.addEventListener("wheel",function(e){e.preventDefault();var s=[e.clientX,e.clientY-56];var f=Math.exp(-e.deltaY*0.0015);var k=Math.max(0.1,Math.min(6,V.k*f));var w=aMundo(s);V.k=k;V.x=s[0]-w[0]*k;V.y=s[1]-w[1]*k;render();},{passive:false});
 
 /* ============ teclado de cotas ============ */
-var kp={t:null,txt:"",nuevo:false};
+var kp={t:null,txt:"",nuevo:false,u:0.5};
 function abrirKp(tid,nuevo){
-  kp.t=tid;kp.txt="";kp.nuevo=nuevo;
+  kp.t=tid;kp.txt="";kp.nuevo=nuevo;if(nuevo)kp.u=0.5;
   document.getElementById("kp").classList.add("on");kpPintar();
 }
 function kpT(){var D=curDib();return D.tramos.find(function(x){return x.id===kp.t;});}
@@ -594,6 +646,14 @@ function kpPintar(){
   else if(t.len!=null){v.className=t.aprox?"aprox":"";v.innerHTML=(t.aprox?"≈":"")+fmtLen(t.len)+"<span class='u'>"+U()+"</span>";}
   else{v.className="aprox";v.innerHTML="?<span class='u'>"+U()+"</span>";}
   document.getElementById("kpComa").disabled=U()!=="cm";
+}
+function fracTramo(tid,s){var D=curDib(),P=posiciones(D).pos,t=D.tramos.find(function(x){return x.id===tid;});if(!t)return 0.5;var a=aPant(P[t.a]),b=aPant(P[t.b]),dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy;var u=l?((s[0]-a[0])*dx+(s[1]-a[1])*dy)/l:0.5;return Math.max(0.1,Math.min(0.9,u));}
+function kpPartir(){
+  var t=kpT();if(!t)return;var D=curDib();
+  if(!kp.nuevo)snap();
+  delete t.nuevo;var m=partir(D,t.id,kp.u||0.5);
+  activo=m;selT=null;kpCerrar(true);guardar();render();
+  aviso("Punto añadido. Toca un trozo para medirlo o cambiarle el Ø",3000);
 }
 function kpGiro(q){
   var t=kpT();if(!t)return;var D=curDib(),nd=dirPrin(t.dir)+(q?","+q:"");if(nd===t.dir)return;
@@ -672,8 +732,153 @@ document.addEventListener("keydown",function(e){
 });
 window.addEventListener("resize",render);
 
+/* ============ nube (Firebase) ============ */
+/* Cada dibujo es un documento de la colección "dibujos". La copia local manda: la nube se usa para
+   repartir los cambios. NB.map[id].h = huella de lo último que está igual aquí y en la nube. */
+var KEYN="ramagal_iso_v2_nube";
+var NB={user:null,map:{},enVuelo:{},err:null,online:navigator.onLine!==false,pend:0,sucio:false,ult:0,listo:false};
+var fbDb=null,fbAuth=null,nbUnsub=null,tNube=null;
+function nubeDisponible(){return !!(window.firebase&&window.RAMAGAL_FB&&window.RAMAGAL_FB.apiKey);}
+function nbCargarMapa(){try{NB.map=JSON.parse(localStorage.getItem(KEYN)||"{}").map||{};}catch(e){NB.map={};}}
+function nbGuardarMapa(){try{localStorage.setItem(KEYN,JSON.stringify({map:NB.map}));}catch(e){}}
+function hashS(t){var h=5381;for(var i=0;i<t.length;i++)h=((h<<5)+h+t.charCodeAt(i))|0;return (h>>>0).toString(36)+"_"+t.length;}
+function nbClave(on,zn,ds){return hashS(on+"|"+zn+"|"+ds);}
+function nbTodos(){var r=[];DB.obras.forEach(function(o){o.zonas.forEach(function(z){z.dibujos.forEach(function(d){r.push({o:o,z:z,d:d});});});});return r;}
+function nbBuscar(id){var r=null;nbTodos().some(function(x){if(x.d.id===id){r=x;return true;}return false;});return r;}
+function nbHuella(x){return nbClave(x.o.nombre,x.z.nombre,JSON.stringify(x.d));}
+function nubeIniciar(){
+  if(!nubeDisponible())return;
+  try{if(!firebase.apps.length)firebase.initializeApp(window.RAMAGAL_FB);fbAuth=firebase.auth();fbDb=firebase.firestore();}catch(e){NB.err="No se pudo iniciar la nube";return;}
+  nbCargarMapa();
+  fbAuth.onAuthStateChanged(function(u){NB.user=u||null;NB.err=null;nbEscuchar();if(u)nubeProgramar(800);pintarEstado();});
+  window.addEventListener("online",function(){NB.online=true;nubeProgramar(500);pintarEstado();});
+  window.addEventListener("offline",function(){NB.online=false;pintarEstado();});
+}
+function nbEscuchar(){
+  if(nbUnsub){try{nbUnsub();}catch(e){}nbUnsub=null;}
+  if(!NB.user||!fbDb)return;
+  nbUnsub=fbDb.collection("dibujos").onSnapshot(nbRecibir,function(e){NB.err=(e&&e.code==="permission-denied")?"Este correo no tiene permiso":"Sin conexión con la nube";pintarEstado();});
+}
+function nubeReenganchar(){ /* tras recuperar una copia: no borrar en la nube lo que falte aquí, y volver a traerlo */
+  if(!NB.user)return;var vivos={};nbTodos().forEach(function(x){vivos[x.d.id]=1;});
+  Object.keys(NB.map).forEach(function(id){if(!vivos[id])delete NB.map[id];});nbGuardarMapa();nbEscuchar();
+}
+function nubeProgramar(ms){if(!NB.user)return;clearTimeout(tNube);tNube=setTimeout(nubeSubir,ms==null?2500:ms);}
+function nbPendientes(){
+  var p=[],vivos={};
+  nbTodos().forEach(function(x){
+    vivos[x.d.id]=1;var m=NB.map[x.d.id];
+    if(!m&&!x.d.tramos.length)return; /* un dibujo nuevo y vacío no se sube hasta que tenga algo */
+    var ds=JSON.stringify(x.d),h=nbClave(x.o.nombre,x.z.nombre,ds);
+    if(m&&m.h===h)return;
+    p.push({x:x,ds:ds,h:h});
+  });
+  return {p:p,borr:Object.keys(NB.map).filter(function(id){return !vivos[id];})};
+}
+function nbRecuento(){var pe=nbPendientes();NB.pend=pe.p.length+pe.borr.length;}
+function nubeSubir(){
+  if(!NB.user||!fbDb)return;
+  if(!NB.listo){nubeProgramar(1500);return;} /* esperar a recibir la nube antes de subir */
+  var pe=nbPendientes();NB.sucio=false;NB.pend=pe.p.length+pe.borr.length;
+  pe.p.forEach(function(it){
+    var id=it.x.d.id;if(NB.enVuelo[id]===it.h)return;NB.enVuelo[id]=it.h;
+    fbDb.collection("dibujos").doc(id).set({obra:{id:it.x.o.id,n:it.x.o.nombre},zona:{id:it.x.z.id,n:it.x.z.nombre},d:it.ds,h:it.h,t:Date.now(),por:NB.user.email,borrado:false})
+    .then(function(){NB.map[id]={h:it.h};nbGuardarMapa();NB.ult=Date.now();NB.err=null;if(NB.enVuelo[id]===it.h)delete NB.enVuelo[id];nbRecuento();pintarEstado();},
+          function(e){if(NB.enVuelo[id]===it.h)delete NB.enVuelo[id];NB.err=(e&&e.code==="permission-denied")?"Este correo no tiene permiso":"Error al subir";pintarEstado();});
+  });
+  pe.borr.forEach(function(id){
+    if(NB.enVuelo[id]==="borrar")return;NB.enVuelo[id]="borrar";
+    fbDb.collection("dibujos").doc(id).set({borrado:true,t:Date.now(),por:NB.user.email,d:"",h:""})
+    .then(function(){delete NB.map[id];nbGuardarMapa();delete NB.enVuelo[id];nbRecuento();pintarEstado();},function(){delete NB.enVuelo[id];});
+  });
+  pintarEstado();
+}
+function nbQuitar(x){
+  x.z.dibujos=x.z.dibujos.filter(function(d){return d!==x.d;});
+  if(!x.z.dibujos.length)x.o.zonas=x.o.zonas.filter(function(z){return z!==x.z;});
+  if(!x.o.zonas.length)DB.obras=DB.obras.filter(function(o){return o!==x.o;});
+  if(!DB.obras.length){var d=dbVacio();DB.obras=d.obras;DB.cur=d.cur;}
+}
+function nbPoner(v,rd,loc){
+  var o=DB.obras.find(function(x){return x.id===v.obra.id;});
+  if(!o){o={id:v.obra.id,nombre:v.obra.n,zonas:[]};DB.obras.push(o);}
+  o.nombre=v.obra.n;
+  var z=o.zonas.find(function(x){return x.id===v.zona.id;});
+  if(!z){z={id:v.zona.id,nombre:v.zona.n,dibujos:[]};o.zonas.push(z);}
+  z.nombre=v.zona.n;
+  if(loc&&loc.z===z){z.dibujos[z.dibujos.indexOf(loc.d)]=rd;}
+  else{if(loc)nbQuitar(loc);z.dibujos.push(rd);}
+}
+function nbRecibir(snap){
+  var cambio=false,actual=DB.cur.d,recargar=false,dobles=[];
+  snap.docChanges().forEach(function(ch){
+    if(ch.type==="removed")return;
+    var doc=ch.doc;if(doc.metadata&&doc.metadata.hasPendingWrites)return;
+    var v=doc.data()||{},id=doc.id,loc=nbBuscar(id),m=NB.map[id];
+    var hl=loc?nbHuella(loc):null,sucio=!!loc&&(!m||m.h!==hl);
+    if(v.borrado){
+      if(!loc){delete NB.map[id];return;}
+      if(sucio)return; /* cambiado aquí después: se volverá a subir */
+      nbQuitar(loc);delete NB.map[id];cambio=true;if(id===actual)recargar=true;return;
+    }
+    if(!v.obra||!v.zona||!v.d)return;
+    if(loc&&hl===v.h){NB.map[id]={h:v.h};return;}
+    if(m&&m.h===v.h)return; /* ya lo teníamos (lo de aquí es más nuevo y se subirá) */
+    var rd;try{rd=JSON.parse(v.d);}catch(e){return;}
+    if(loc&&sucio){ /* cambiado aquí y en otro aparato: se guardan las dos versiones */
+      var mio=JSON.parse(JSON.stringify(loc.d));mio.id=uid();mio.nombre=loc.d.nombre+" (versión de este aparato)";loc.z.dibujos.push(mio);
+      dobles.push(loc.d.nombre);
+    }
+    nbPoner(v,rd,loc);NB.map[id]={h:v.h};cambio=true;if(id===actual)recargar=true;
+  });
+  nbGuardarMapa();
+  if(!NB.listo){NB.listo=true;nubeProgramar(300);}
+  if(cambio){
+    cargarFix();
+    if(recargar||!curDib()){resetPila();activo=null;selT=null;kpCerrar(true);}
+    try{localStorage.setItem(KEY,JSON.stringify(DB));}catch(e){}
+    pintarCabecera();render();
+  }
+  if(dobles.length)aviso("Se cambió a la vez aquí y en otro aparato: se han guardado las dos versiones de «"+dobles.join("», «")+"»",6000);
+  NB.ult=Date.now();nbRecuento();pintarEstado();
+}
+function nubeTxt(){
+  if(!nubeDisponible())return "";
+  if(!NB.user)return " · <span style='color:#8a919c'>☁ sin entrar</span>";
+  if(NB.err)return " · <span style='color:var(--bad)'>☁ "+esc(NB.err)+"</span>";
+  var n=NB.pend+(NB.sucio&&!NB.pend?1:0);
+  if(!NB.online)return " · <span style='color:#e08a00'>☁ sin cobertura"+(n?" · se subirá al volver":"")+"</span>";
+  if(n)return " · <span style='color:#8a919c'>☁ subiendo…</span>";
+  return " · <span style='color:var(--ok)'>☁ al día</span>";
+}
+function menuNube(){
+  if(!nubeDisponible()){abrirDlg("<h3>Nube</h3><div>La sincronización funciona en la app instalada (<b>oramagalo.github.io/isometrico</b>). Aquí dentro de Claude los dibujos se guardan solo en este aparato.</div><div class='btns'><button class='pri' onclick='cerrarDlg()'>Entendido</button></div>");return;}
+  if(!NB.user){
+    abrirDlg("<h3>Entrar en la nube</h3><div style='font-size:13px;color:var(--mut)'>Con tu correo de Ramagal. Solo hace falta la primera vez en cada aparato.</div><div class='row'><input type='text' id='nE' placeholder='Correo' autocomplete='username' inputmode='email' autocapitalize='off'></div><div class='row'><input type='password' id='nP' placeholder='Contraseña' autocomplete='current-password'></div><div id='nErr' style='color:var(--bad);font-size:13px;min-height:18px'></div><div class='btns'><button onclick='cerrarDlg()'>Cancelar</button><button class='pri' id='nBtn' onclick='nubeEntrar()'>Entrar</button></div>");
+    ["nE","nP"].forEach(function(i){document.getElementById(i).onkeydown=function(e){e.stopPropagation();if(e.key==="Enter")nubeEntrar();};});
+    setTimeout(function(){document.getElementById("nE").focus();},50);return;
+  }
+  var u=NB.ult?new Date(NB.ult).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}):"—";
+  abrirDlg("<h3>Nube</h3><div>Conectado como <b>"+esc(NB.user.email)+"</b></div><div style='margin-top:8px'>Estado:"+nubeTxt().replace(/^ · /," ")+"</div><div style='font-size:13px;color:var(--mut);margin-top:6px'>Última comunicación: "+u+". Los cambios se suben solos unos segundos después de dibujar. Sin cobertura se guardan aquí y se suben al volver la señal.</div><div class='btns'><button class='dan' onclick='nubeSalir()'>Salir de la nube</button><button onclick='nubeProgramar(0);cerrarDlg();aviso(\"Sincronizando…\")'>Sincronizar ahora</button><button class='pri' onclick='cerrarDlg()'>Cerrar</button></div>");
+}
+function nubeEntrar(){
+  var e=document.getElementById("nE").value.trim(),p=document.getElementById("nP").value,er=document.getElementById("nErr");
+  if(!e||!p){er.textContent="Escribe el correo y la contraseña";return;}
+  document.getElementById("nBtn").disabled=true;er.textContent="Entrando…";er.style.color="var(--mut)";
+  fbAuth.signInWithEmailAndPassword(e,p).then(function(){cerrarDlg();aviso("Conectado. Tus dibujos se están sincronizando",3500);},function(x){
+    var c=x&&x.code||"",t="No se pudo entrar";
+    if(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(c))t="Correo o contraseña incorrectos";
+    else if(/network/.test(c))t="Sin conexión. Para entrar la primera vez hace falta cobertura";
+    else if(/too-many/.test(c))t="Demasiados intentos. Espera unos minutos";
+    er.style.color="var(--bad)";er.textContent=t;document.getElementById("nBtn").disabled=false;});
+}
+function nubeSalir(){
+  abrirDlg("<h3>¿Salir de la nube?</h3><div>Los dibujos se quedan en este aparato, pero dejarán de sincronizarse hasta que vuelvas a entrar.</div><div class='btns'><button onclick='cerrarDlg()'>Cancelar</button><button class='pri' onclick='fbAuth.signOut();cerrarDlg();'>Salir</button></div>");
+}
+
 /* ============ inicio ============ */
-cargar();pintarCabecera();pintarBotones();
+cargar();copiaAuto(true);try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
+pintarCabecera();pintarBotones();nubeIniciar();
 setTimeout(function(){encajar();aviso(curDib().tramos.length?"Toca un punto y arrastra para seguir la línea":"Arrastra el dedo para trazar el primer tramo",3500);},30);
 </script>
 <script>
