@@ -1,6 +1,6 @@
 /* Isométrico Ramagal v2 - funciona sin cobertura */
-var C="ramagal-iso-v2-3";
-var F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","firebase-app-compat.js","firebase-auth-compat.js","firebase-firestore-compat.js","firebase-config.js"];
+var C="ramagal-iso-v2-5";
+var F=["./","index.html","manifest.webmanifest","icon-192.png","icon-512.png","firebase-app-compat.js","firebase-auth-compat.js","firebase-firestore-compat.js","firebase-config.js","three.min.js","img/antivib.jpg","img/brida.jpg","img/contador.jpg","img/deposito.jpg","img/enfriadora.jpg","img/filtroY.jpg","img/llave.jpg","img/manometro.jpg","img/mariposa.jpg","img/presion.jpg","img/purgador.jpg","img/retencion.jpg","img/vaso.jpg"];
 self.addEventListener("install",function(e){e.waitUntil(caches.open(C).then(function(c){return c.addAll(F);}));self.skipWaiting();});
 self.addEventListener("activate",function(e){e.waitUntil(caches.keys().then(function(ks){return Promise.all(ks.filter(function(k){return k!==C;}).map(function(k){return caches.delete(k);}));}).then(function(){return self.clients.claim();}));});
 function conTiempo(p,ms){return new Promise(function(ok,ko){var t=setTimeout(function(){ko("lento");},ms);p.then(function(r){clearTimeout(t);ok(r);},function(x){clearTimeout(t);ko(x);});});}
