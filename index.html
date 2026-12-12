@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Isométrico Ramagal v2</title>
+<script>window.APPVER="7";</script>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#1f6fd1">
 <link rel="icon" href="icon-192.png">
@@ -236,6 +237,7 @@ svg text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
     <button id="kpBorrar" class="del" style="color:var(--bad)" onclick="kpBorrar()">Borrar tramo</button>
     <button id="kpPartir" onclick="kpPartir()">Partir aquí</button>
     <button id="kpClon" onclick="clonarDlg()">⧉ Clonar línea</button>
+    <button onclick="SEL={t:{},e:{}};editarTuberia()">✎ Editar tubería</button>
     <button onclick="kpCerrar()">Cerrar</button>
   </div>
 </div>
@@ -773,7 +775,7 @@ function pintarAis(){var D=curDib(),a=aisDe(D),sa=document.getElementById("sAis"
   var c=aisCalc(a,D.mat,D.dn);
   se.innerHTML="<option value='0'>Auto RITE ("+c.esp+")</option>"+c.prod[3].map(function(v){var ok=aisCalc({tipo:a.tipo,prod:a.prod,serv:a.serv,loc:a.loc,esp:v},D.mat,D.dn).ok;return "<option value='"+v+"'>"+v+" mm"+(ok?"":" ✗")+"</option>";}).join("");se.value=a.esp||0;
   ch.className="rite "+(c.ok?"ok":"no");ch.textContent=c.rite==null?"":(c.ok?"✓ RITE mín. "+c.rite:"✗ RITE pide "+c.rite);ch.title="Tabla RITE (λ 0,040): "+c.tab+" mm → con "+c.prod[1]+": "+c.rite+" mm, para Ø"+mmTxt(dnOD(D.mat,D.dn)||"?")+" mm, "+(a.loc==="ext"?"exterior":"interior");}
-function cambiaAis(k,v){var D=curDib(),a=aisDe(D);if(k==="tipo"){var pp=String(v).split(":");a.tipo=AIS[pp[0]]?pp[0]:"lv";a.prod=null;a.esp=0;}else a[k]=v;pintarAis();var haySel=selT||nSel();aplicarASel();guardar();if(!haySel)ofrecerAisTodo();}
+function cambiaAis(k,v){var D=curDib(),a=aisDe(D);if(k==="tipo"){var pp=String(v).split(":");a.tipo=AIS[pp[0]]?pp[0]:"lv";a.prod=null;a.esp=0;}else a[k]=v;pintarAis();var haySel=selT||nSel();guardar();}
 document.getElementById("sAis").onchange=function(){cambiaAis("tipo",this.value);};
 document.getElementById("sEsp").onchange=function(){cambiaAis("esp",+this.value);};
 document.getElementById("sServ").onchange=function(){cambiaAis("serv",this.value);};
@@ -782,9 +784,9 @@ function esc(s){return String(s).replace(/[&<>'"]/g,function(c){return {"&":"&am
 document.getElementById("sObra").onchange=function(){DB.cur.o=this.value;var o=curObra();DB.cur.z=o.zonas[0].id;DB.cur.d=o.zonas[0].dibujos[0].id;cambioDib();};
 document.getElementById("sZona").onchange=function(){DB.cur.z=this.value;DB.cur.d=curZona().dibujos[0].id;cambioDib();};
 document.getElementById("sDib").onchange=function(){DB.cur.d=this.value;cambioDib();};
-document.getElementById("sMat").onchange=function(){var D=curDib();D.mat=this.value;var l=DNS[D.mat];if(!l.some(function(x){return x[1]===D.dn;}))D.dn=l[Math.min(5,l.length-1)][1];pintarDn();aplicarASel();guardar();};
-document.getElementById("sDn").onchange=function(){curDib().dn=+this.value;pintarAis();aplicarASel();guardar();};
-function aplicarASel(){var D=curDib();if(!selT)return;var t=D.tramos.find(function(x){return x.id===selT;});if(!t)return;snap();t.mat=D.mat;t.dn=D.dn;t.ais=JSON.parse(JSON.stringify(aisDe(D)));render();kpPintar();}
+document.getElementById("sMat").onchange=function(){var D=curDib();D.mat=this.value;var l=DNS[D.mat];if(!l.some(function(x){return x[1]===D.dn;}))D.dn=l[Math.min(5,l.length-1)][1];pintarDn();aplicarASel("dn");guardar();};
+document.getElementById("sDn").onchange=function(){curDib().dn=+this.value;pintarAis();aplicarASel("dn");guardar();};
+function aplicarASel(que){return;var D=curDib(),ids={};if(selT)ids[selT]=1;Object.keys(SEL.t||{}).forEach(function(k){ids[k]=1;});var ts=D.tramos.filter(function(x){return ids[x.id];});if(!ts.length)return;snap();ts.forEach(function(t){if(que!=="ais"){t.mat=D.mat;t.dn=D.dn;}if(que!=="dn")t.ais=JSON.parse(JSON.stringify(aisDe(D)));});render();kpPintar();if(ts.length>1)aviso(ts.length+" tubos: "+(que==="ais"?"aislante "+aisTxt(aisDe(D))+" (el Ø no cambia)":"Ø "+dnTxt(D.mat,D.dn)+" (el aislante no cambia)"),2500);}
 function cambioDib(){selE=null;selQ=null;activo=null;selT=null;kpCerrar(true);resetPila();guardar();pintarCabecera();encajar();}
 function nuevaObra(){pedir("Nueva obra","Nombre de la obra","",function(n){var o=nuevaObraObj(n||"Obra");DB.obras.push(o);DB.cur={o:o.id,z:o.zonas[0].id,d:o.zonas[0].dibujos[0].id};cambioDib();});}
 function nuevaZona(){pedir("Nueva zona o línea","Nombre (por ejemplo: Sala de calderas, Línea David)","",function(n){var z=nuevaZonaObj(n||"Zona");curObra().zonas.push(z);DB.cur.z=z.id;DB.cur.d=z.dibujos[0].id;cambioDib();});}
@@ -1340,6 +1342,7 @@ function nbPoner(v,rd,loc){
   else{if(loc)nbQuitar(loc);z.dibujos.push(rd);}
 }
 function nbRecibir(snap){
+  try{NB.nDocs=snap.docs.filter(function(d){var v=d.data()||{};return !v.borrado;}).length;}catch(x){}
   var cambio=false,actual=DB.cur.d,recargar=false,dobles=[];
   snap.docChanges().forEach(function(ch){
     if(ch.type==="removed")return;
@@ -1389,7 +1392,7 @@ function menuNube(){
     setTimeout(function(){document.getElementById("nE").focus();},50);return;
   }
   var u=NB.ult?new Date(NB.ult).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}):"—";
-  abrirDlg("<h3>Nube</h3><div>Conectado como <b>"+esc(NB.user.email)+"</b></div><div style='margin-top:8px'>Estado:"+nubeTxt().replace(/^ · /," ")+"</div><div style='font-size:13px;color:var(--mut);margin-top:6px'>Última comunicación: "+u+". Los cambios se suben solos unos segundos después de dibujar. Sin cobertura se guardan aquí y se suben al volver la señal.</div><div class='btns'><button class='dan' onclick='nubeSalir()'>Salir de la nube</button><button onclick='nubeProgramar(0);cerrarDlg();aviso(\"Sincronizando…\")'>Sincronizar ahora</button><button class='pri' onclick='cerrarDlg()'>Cerrar</button></div>");
+  var nLoc=nbTodos().length,obs=DB.obras.map(function(o){return esc(o.nombre);}).join(", ");abrirDlg("<h3>Nube</h3><div>Conectado como <b>"+esc(NB.user.email)+"</b></div><div style='font-size:13px;margin-top:6px'>Versión de la app: <b>"+(window.APPVER||"(Claude)")+"</b> · dibujos en este aparato: <b>"+nLoc+"</b> · en la nube: <b>"+(NB.nDocs!=null?NB.nDocs:"?")+"</b></div><div style='font-size:13px;color:var(--mut)'>Obras: "+obs+". La obra nueva aparece en el desplegable «Obra» de arriba.</div><div style='margin-top:8px'>Estado:"+nubeTxt().replace(/^ · /," ")+"</div><div style='font-size:13px;color:var(--mut);margin-top:6px'>Última comunicación: "+u+". Los cambios se suben solos unos segundos después de dibujar. Sin cobertura se guardan aquí y se suben al volver la señal.</div><div class='btns'><button class='dan' onclick='nubeSalir()'>Salir de la nube</button><button onclick='nubeProgramar(0);cerrarDlg();aviso(\"Sincronizando…\")'>Sincronizar ahora</button><button class='pri' onclick='cerrarDlg()'>Cerrar</button></div>");
 }
 function nubeEntrar(){
   var e=document.getElementById("nE").value.trim(),p=document.getElementById("nP").value,er=document.getElementById("nErr");
@@ -1726,11 +1729,12 @@ function selLinea(){var D=curDib();Object.keys(SEL.t).forEach(function(id){linea
 function selBorrar(){var D=curDib(),n=nSel();if(!n)return;snap();var P=posiciones(D).p3;
   D.tramos=D.tramos.filter(function(t){return !SEL.t[t.id];});D.elems=elems(D).filter(function(e){return !SEL.e[e.id]&&D.tramos.some(function(t){return t.id===e.t;})||(e.n&&!SEL.e[e.id]);});
   limpiarNodos(D,P);SEL={t:{},e:{}};guardar();render();aviso("Borrado ("+n+")",1500);}
-function selAplicar(){var D=curDib(),a=aisDe(D),n=0;snap();D.tramos.forEach(function(t){if(SEL.t[t.id]){t.mat=D.mat;t.dn=D.dn;t.ais=JSON.parse(JSON.stringify(a));n++;}});guardar();render();aviso(n+" tubos con "+dnTxt(D.mat,D.dn)+" y el aislante de arriba",2000);}
+function selAplicar(que){var D=curDib(),a=aisDe(D),n=0;snap();D.tramos.forEach(function(t){if(SEL.t[t.id]){if(que!=="ais"){t.mat=D.mat;t.dn=D.dn;}if(que!=="dn")t.ais=JSON.parse(JSON.stringify(a));n++;}});guardar();render();aviso(n+" tubos: "+(que==="ais"?"aislante "+aisTxt(a):"Ø "+dnTxt(D.mat,D.dn)),2200);}
+function selResumen(){var D=curDib(),dn={},ai={};D.tramos.forEach(function(t){if(!SEL.t[t.id])return;var k=dnTxt(t.mat,t.dn);dn[k]=(dn[k]||0)+1;var q=aisTxt(t.ais);ai[q]=(ai[q]||0)+1;});var f=function(o){return Object.keys(o).map(function(k){return esc(k)+" ×"+o[k];}).join(" · ");};return "<div class='popR' style='font-size:12px;color:var(--mut);flex-direction:column;align-items:flex-start;gap:2px'><span><b>Ø:</b> "+f(dn)+"</span><span><b>Aislante:</b> "+f(ai)+"</span></div>";}
 function popSel(){var nt=Object.keys(SEL.t).length,ne=Object.keys(SEL.e).length,nn=SEL.n?Object.keys(SEL.n).length:0;if(!nt&&!ne&&!nn)return "";
   if(nn&&!nt&&!ne){var nl=extremosLibres(curDib()).length;return "<div class='popH'><b>"+nn+" punto"+(nn===1?"":"s")+"</b><button class='popX' onclick='SEL={t:{},e:{}};render()'>✕</button></div><div class='popR'><span style='font-size:13px'>"+(nl?nl+" final"+(nl===1?"":"es")+" de tubo libre"+(nl===1?"":"s")+". Ctrl+clic para añadir o quitar.":"Ninguno es un final libre de tubo.")+"</span></div>"+(nl?"<div class='popR'><button class='pb pri' onclick='maquinaEnExtremos()'>▣ Máquina en estos extremos</button></div>":"");}
   return "<div class='popH'><b>Seleccionado</b><button class='popX' onclick='SEL={t:{},e:{}};render()'>✕</button></div><div class='popR'><span>"+nt+" tubo"+(nt===1?"":"s")+" · "+ne+" pieza"+(ne===1?"":"s")+"</span></div>"+
-   "<div class='popR' style='flex-wrap:wrap;gap:6px'><button class='pb pri' onclick='clonarDlg(true)'>⧉ Clonar</button><button class='pb' onclick='selLinea()'>Toda la línea</button><button class='pb' onclick='moverSelDlg()'>✥ Mover</button><button class='pb' onclick='selAplicar()'>Poner Ø y aislante de arriba</button><button class='pb dan' onclick='selBorrar()'>Borrar</button></div>";}
+   (nt?selResumen():"")+"<div class='popR' style='flex-wrap:wrap;gap:6px'><button class='pb pri' onclick='clonarDlg(true)'>⧉ Clonar</button><button class='pb' onclick='selLinea()'>Toda la línea</button><button class='pb' onclick='moverSelDlg()'>✥ Mover</button><button class='pb' onclick='editarTuberia()'>✎ Editar tubería</button><button class='pb dan' onclick='selBorrar()'>Borrar</button></div>";}
 /* ===== COTAS como en Fusion 360 =====
    cota = {id,a,b,ax:"L"|"X"|"Y"|"Z",v,ref}. Con una sola medida desconocida en el camino, la calcula (t.porCota).
    Sin ninguna desconocida es de referencia (gris, entre paréntesis) y no se puede teclear. */
@@ -2497,6 +2501,28 @@ function ofrecerAisTodo(){var D=curDib(),ref=JSON.stringify(aisDe(D)),dist=D.tra
   b.innerHTML="Esto vale para los tubos nuevos. ¿Ponerlo también a los <b>"+dist+"</b> tubos ya dibujados?<button class='pb pri' onclick='aisATodo()'>Sí, a todos</button><button class='pb' onclick='this.parentNode.remove()'>No</button>";
   clearTimeout(b._t);b._t=setTimeout(function(){if(b.parentNode)b.remove();},12000);}
 function aisATodo(){var D=curDib(),a=aisDe(D);snap();D.tramos.forEach(function(t){t.ais=JSON.parse(JSON.stringify(a));});guardar();render();var b=document.getElementById("aisTodo");if(b)b.remove();if(V3.on)construir3D();aviso("Aislante puesto en todos los tubos: "+aisTxt(a),3000);}
+/* ===== Editar tubería de la selección (Ø, aislamiento y espesor por grupos; la barra de arriba es solo para dibujar) ===== */
+var EDT=null;
+function edtIds(){var ids=Object.keys(SEL.t||{});if(!ids.length&&selT)ids=[selT];return ids;}
+function editarTuberia(){var D=curDib(),ids=edtIds(),gs={},orden=[];D.tramos.forEach(function(t){if(ids.indexOf(t.id)<0||t.pz)return;var a=t.ais||{tipo:"no"},tipo=a.tipo&&AIS[a.tipo]?a.tipo:"no",k=(t.mat||D.mat)+"|"+t.dn+"|"+tipo+"|"+(tipo==="no"?0:(a.esp||0));
+    if(!gs[k]){gs[k]={mat:t.mat||D.mat,dn:t.dn,tipo:tipo,esp:tipo==="no"?0:(a.esp||0),ids:[],n:{}};orden.push(k);}gs[k].ids.push(t.id);});
+  if(!orden.length){aviso("No hay tubos seleccionados",2000);return;}
+  EDT=orden.map(function(k){var g=gs[k];g.n={dn:g.dn,tipo:g.tipo,esp:g.esp};return g;});kpCerrar(true);pintarEdt();}
+function edtOpEsp(g){var n=g.n;if(n.tipo==="no")return "<option value='0'>—</option>";var t0=D0();var c=aisCalc({tipo:n.tipo,serv:t0.serv,loc:t0.loc,esp:0},g.mat,n.dn);if(!c)return "<option value='0'>Auto RITE</option>";
+  return "<option value='0'>Auto RITE ("+c.esp+")</option>"+c.prod[3].map(function(v){return "<option value='"+v+"' "+(+n.esp===v?"selected":"")+">"+v+" mm</option>";}).join("");}
+function D0(){var a=aisDe(curDib());return {serv:a.serv,loc:a.loc};}
+function pintarEdt(){var sel="style='height:38px;font-size:15px;padding:0 6px;border:1px solid var(--ln);border-radius:8px;background:var(--pan);color:var(--tx)'",th="style='text-align:left;padding:4px 8px;border-bottom:1px solid var(--ln);font-weight:600'",td="style='padding:4px 8px;border-bottom:1px solid var(--ln)'";
+  var h="<h3>Editar tubería</h3><p style='color:var(--mut);margin-top:0'>Lo que hay en la selección, agrupado. Cambia lo que quieras y pulsa <b>Aceptar</b>; si cierras, no se cambia nada.</p><table style='border-collapse:collapse;width:100%'><tr><th "+th+">Tubos</th><th "+th+">Tubo</th><th "+th+">Aislamiento</th><th "+th+">Espesor</th></tr>"+
+    EDT.map(function(g,i){var n=g.n;return "<tr><td "+td+">"+g.ids.length+" <span style='color:var(--mut);font-size:12px'>"+esc(MATS[g.mat]?MATS[g.mat].n:g.mat)+"</span></td>"+
+      "<td "+td+"><select "+sel+" onchange='EDT["+i+"].n.dn=+this.value;pintarEdt()'>"+DNS[g.mat].map(function(x){return "<option value='"+x[1]+"' "+(x[1]===n.dn?"selected":"")+">"+esc(dnTxt(g.mat,x[1]))+"</option>";}).join("")+"</select></td>"+
+      "<td "+td+"><select "+sel+" onchange='EDT["+i+"].n.tipo=this.value;EDT["+i+"].n.esp=0;pintarEdt()'><option value='no' "+(n.tipo==="no"?"selected":"")+">Sin aislar</option>"+["lv","lr","el"].map(function(k){return "<option value='"+k+"' "+(n.tipo===k?"selected":"")+">"+AIS[k].n+"</option>";}).join("")+"</select></td>"+
+      "<td "+td+"><select "+sel+" "+(n.tipo==="no"?"disabled":"")+" onchange='EDT["+i+"].n.esp=+this.value'>"+edtOpEsp(g)+"</select></td></tr>";}).join("")+"</table>"+
+    "<div class='btns'><button onclick='EDT=null;cerrarDlg()'>Cancelar</button><button class='pri' onclick='edtAceptar()'>Aceptar</button></div>";
+  abrirDlg(h);}
+function edtAceptar(){var D=curDib(),n=0,base=aisDe(D);if(!EDT){cerrarDlg();return;}snap();
+  EDT.forEach(function(g){g.ids.forEach(function(id){var t=D.tramos.find(function(x){return x.id===id;});if(!t)return;t.dn=g.n.dn;var a=t.ais?JSON.parse(JSON.stringify(t.ais)):{serv:base.serv,loc:base.loc,rec:base.rec||"alu"};a.tipo=g.n.tipo;a.esp=g.n.tipo==="no"?0:(+g.n.esp||0);a.prod=null;t.ais=a;n++;});});
+  EDT=null;cerrarDlg();guardar();render();if(V3.on)construir3D();aviso(n+" tubos actualizados",2000);}
+
 /* ============ inicio ============ */
 cargar();try{nbTodos().forEach(function(x){migrarSop(x.d);var d=x.d;repararAis(d);if(d.mat==='inox'&&d.dn===17)d.dn=15;(d.tramos||[]).forEach(function(t){if(t.mat==='inox'&&t.dn===17)t.dn=15;});});}catch(x){}if(DB.ajustes.vista){VW.az=DB.ajustes.vista.az;VW.el=DB.ajustes.vista.el;}copiaAuto(true);try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();}catch(e){}
 pintarCabecera();pintarBotones();nubeIniciar();
